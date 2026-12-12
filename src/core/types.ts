@@ -152,3 +152,113 @@ export interface ExportRenderTarget {
   renderDeterministicFrame(t: number): void;
   endExportSession(): void;
 }
+
+/* --- Thread 2: ContraptionGraph JSON Schema --- */
+
+export type PartType = 'gear' | 'track' | 'emitter' | 'portal';
+
+export type TrackVariant = 'straight' | 'curve' | 'ramp';
+
+export type PortalRole = 'entry' | 'exit';
+
+export type PortalChannelId = 'alpha' | 'beta';
+
+export type SocketKind =
+  | 'gear-mesh'
+  | 'track-port'
+  | 'track-in'
+  | 'track-out'
+  | 'portal-link';
+
+export interface SocketDefinition {
+  readonly id: string;
+  readonly kind: SocketKind;
+  readonly localPosition: readonly [number, number, number];
+  readonly localDirection: readonly [number, number, number];
+}
+
+export interface MaterialOverride {
+  role?: MaterialRole;
+  color?: string;
+  roughness?: number;
+  metalness?: number;
+  clearcoat?: number;
+  finish?: MaterialFinish;
+}
+
+export interface GearParams {
+  teeth: 8 | 12 | 16;
+  rpmHarmonic: number;
+  direction: 1 | -1;
+}
+
+export interface TrackParams {
+  variant: TrackVariant;
+}
+
+export interface EmitterParams {
+  marbleCount: number;
+  speedHarmonic: number;
+}
+
+export interface PortalParams {
+  role: PortalRole;
+  channelId: PortalChannelId;
+}
+
+export type PartParams =
+  | GearParams
+  | TrackParams
+  | EmitterParams
+  | PortalParams;
+
+export interface PartNode {
+  id: string;
+  type: PartType;
+  gridPosition: [number, number, number];
+  rotationSteps: 0 | 1 | 2 | 3;
+  material: MaterialOverride;
+  params: PartParams;
+}
+
+export interface SocketConnection {
+  id: string;
+  fromNodeId: string;
+  fromSocketId: string;
+  toNodeId: string;
+  toSocketId: string;
+}
+
+export interface AudioTrigger {
+  id: string;
+  nodeId: string;
+  phase: number;
+  kind: 'click' | 'clack' | 'roll' | 'portal-whoosh' | 'thud';
+  intensity: number;
+}
+
+export interface ContraptionGraph {
+  version: 1;
+  id: string;
+  name: string;
+  description?: string;
+  paletteId: PaletteId;
+  durationSec: LoopDurationSec;
+  gridSize: number;
+  nodes: PartNode[];
+  connections: SocketConnection[];
+  audioTriggers?: AudioTrigger[];
+}
+
+export type PlacementToolId =
+  | 'select'
+  | 'gear-12'
+  | 'gear-8'
+  | 'gear-16'
+  | 'track-straight'
+  | 'track-curve'
+  | 'track-ramp'
+  | 'emitter'
+  | 'portal-entry'
+  | 'portal-exit';
+

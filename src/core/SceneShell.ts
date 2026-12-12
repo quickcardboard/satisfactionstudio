@@ -199,6 +199,7 @@ export class SceneShell implements ExportRenderTarget {
   private readonly timeListeners = new Set<(t: number) => void>();
   private readonly stateListeners = new Set<() => void>();
   private exportRestoreState: ExportRestoreState | null = null;
+  private needsRender = true;
   private isDisposed = false;
 
   private constructor(
@@ -234,16 +235,16 @@ export class SceneShell implements ExportRenderTarget {
     this.scene.environmentIntensity = this.currentPalette.envIntensity;
 
     // 9:16 macro studio framing centered in upper-middle TikTok/Reels safe area
-    this.camera = new PerspectiveCamera(32, 9 / 16, 0.2, 60);
-    this.camera.position.set(3.55, 4.05, 5.85);
+    this.camera = new PerspectiveCamera(36, 9 / 16, 0.2, 70);
+    this.camera.position.set(5.2, 11.8, 15.4);
 
     this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.target.set(0.0, 0.46, 0.0);
+    this.controls.target.set(0.0, -0.35, 0.45);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.enablePan = false;
-    this.controls.minDistance = 3.8;
-    this.controls.maxDistance = 13.0;
+    this.controls.minDistance = 4.2;
+    this.controls.maxDistance = 26.0;
     this.controls.minPolarAngle = 0.24;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.update();
@@ -255,12 +256,12 @@ export class SceneShell implements ExportRenderTarget {
     );
     this.keyLight.castShadow = true;
     this.keyLight.shadow.mapSize.set(1024, 1024);
-    this.keyLight.shadow.camera.left = -3.3;
-    this.keyLight.shadow.camera.right = 3.3;
-    this.keyLight.shadow.camera.top = 3.3;
-    this.keyLight.shadow.camera.bottom = -3.3;
+    this.keyLight.shadow.camera.left = -4.4;
+    this.keyLight.shadow.camera.right = 4.4;
+    this.keyLight.shadow.camera.top = 4.4;
+    this.keyLight.shadow.camera.bottom = -4.4;
     this.keyLight.shadow.camera.near = 1.0;
-    this.keyLight.shadow.camera.far = 22.0;
+    this.keyLight.shadow.camera.far = 24.0;
     this.keyLight.shadow.bias = -0.0003;
     this.keyLight.shadow.normalBias = 0.02;
     this.keyLight.shadow.radius = 2.5;
@@ -287,7 +288,7 @@ export class SceneShell implements ExportRenderTarget {
     this.materialSet = createStudioMaterialSet(this.currentPalette, {
       allowTransmission: !this.isSoftwareRenderer,
     });
-    this.stageGeometry = new CircleGeometry(5.6, 64);
+    this.stageGeometry = new CircleGeometry(9.6, 64);
     this.stageGeometry.rotateX(-Math.PI / 2);
     this.stageMesh = new Mesh(this.stageGeometry, this.materialSet.materials.stage);
     this.stageMesh.position.y = 0;
@@ -370,6 +371,23 @@ export class SceneShell implements ExportRenderTarget {
 
   public get canvas(): HTMLCanvasElement {
     return this.renderer.domElement;
+  }
+
+  public requestRender(): void {
+    this.needsRender = true;
+  }
+
+  public frameSubject(mode: 'sandbox' | 'rig'): void {
+    if (mode === 'sandbox') {
+      this.camera.position.set(5.2, 11.8, 15.4);
+      this.controls.target.set(0.0, -0.35, 0.45);
+    } else {
+      this.camera.position.set(5.0, 5.8, 7.8);
+      this.controls.target.set(0.0, 0.55, 0.0);
+    }
+    this.controls.update();
+    this.requestRender();
+    this.renderCurrentFrame();
   }
 
   public getQualityMode(): QualityMode {
@@ -498,6 +516,7 @@ export class SceneShell implements ExportRenderTarget {
 
   public setLoopDuration(durationSec: LoopDurationSec): void {
     this.loopDurationSec = durationSec;
+    this.lastTickMs = null;
     this.emitState();
   }
 
@@ -651,6 +670,7 @@ export class SceneShell implements ExportRenderTarget {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.needsRender = true;
   }
 
   private disposeRenderPipeline(): void {
@@ -742,6 +762,7 @@ export class SceneShell implements ExportRenderTarget {
 
   private renderCurrentFrame(): void {
     if (this.isDisposed) return;
+    this.needsRender = false;
 
     this.focusDistanceUniform.value = this.camera.position.distanceTo(
       this.controls.target,
@@ -788,7 +809,7 @@ export class SceneShell implements ExportRenderTarget {
     const tick = (nowMs: number): void => {
       if (this.isDisposed) return;
 
-      this.controls.update();
+      const controlsChanged = this.controls.update();
 
       if (this.isPlaying && !this.exportRestoreState) {
         if (this.lastTickMs !== null) {
@@ -801,9 +822,8 @@ export class SceneShell implements ExportRenderTarget {
           this.loopModule?.update(this.normalizedTime);
         }
         this.lastTickMs = nowMs;
-      }
-
-      if (!this.exportRestoreState) {
+        this.renderCurrentFrame();
+      } else if (!this.exportRestoreState && (controlsChanged || this.needsRender)) {
         this.renderCurrentFrame();
       }
 

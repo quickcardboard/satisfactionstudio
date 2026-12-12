@@ -474,8 +474,8 @@ export function createStageMaterial(
   material.envMapIntensity = 0.25;
 
   const radialFade = smoothstep(
-    float(2.3),
-    float(5.3),
+    float(4.2),
+    float(9.2),
     length(positionWorld.xz),
   );
   material.colorNode = mix(color(stageHex), color(backdropHex), radialFade);

@@ -209,7 +209,7 @@ export class TestKineticRig implements LoopModule {
   private readonly trackRadius = 1.54;
   private readonly marbleRadius = 0.132;
   private readonly marbleCenterY = 0.462;
-  private readonly pistonBaseY = 0.44;
+  private readonly pistonBaseY = 0.38;
   private readonly primaryGearX = -0.32;
   private readonly secondaryGearX: number;
   private readonly secondaryPhaseOffset = Math.PI / 8;
@@ -326,7 +326,7 @@ export class TestKineticRig implements LoopModule {
     this.root.add(this.secondaryGearGroup);
 
     // 4. Harmonic cam piston inside primary hub with glowing jewel cap
-    const pistonBodyGeo = createChamferedColumnGeometry(0.16, 0.44, 0.035);
+    const pistonBodyGeo = createChamferedColumnGeometry(0.16, 0.36, 0.035);
     const pistonJewelGeo = createDomedCapGeometry(0.13, 0.11);
     this.geometries.push(pistonBodyGeo, pistonJewelGeo);
 
@@ -335,19 +335,21 @@ export class TestKineticRig implements LoopModule {
     this.pistonBodyMesh.castShadow = true;
     this.pistonBodyMesh.receiveShadow = true;
     this.pistonJewelMesh = new Mesh(pistonJewelGeo, mats.accent);
-    this.pistonJewelMesh.position.y = 0.43;
+    this.pistonJewelMesh.position.y = 0.35;
     this.pistonJewelMesh.castShadow = true;
     this.pistonJewelMesh.receiveShadow = true;
     this.pistonGroup.add(this.pistonBodyMesh, this.pistonJewelMesh);
     this.root.add(this.pistonGroup);
 
     // 5. Floating precessing gimbal ring + sculpted core orb
-    const gimbalGeo = new TorusGeometry(0.92, 0.038, 28, 96);
+    const gimbalGeo = new TorusGeometry(0.78, 0.038, 28, 96);
+    gimbalGeo.rotateX(Math.PI / 2);
     const nodeGeo = new SphereGeometry(0.072, 28, 20);
     const coreOrbGeo = new SphereGeometry(0.24, 40, 28);
     this.geometries.push(gimbalGeo, nodeGeo, coreOrbGeo);
 
     this.gimbalGroup.position.set(0.08, 1.56, 0);
+    this.gimbalGroup.rotation.order = 'XZY';
     this.gimbalRingMesh = new Mesh(gimbalGeo, mats.accent);
     this.gimbalRingMesh.castShadow = true;
     this.gimbalRingMesh.receiveShadow = true;
@@ -356,7 +358,7 @@ export class TestKineticRig implements LoopModule {
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * TAU;
       const bead = new Mesh(nodeGeo, i === 0 ? mats.primary : mats.accent);
-      bead.position.set(Math.cos(a) * 0.92, Math.sin(a) * 0.92, 0);
+      bead.position.set(Math.cos(a) * 0.78, 0, Math.sin(a) * 0.78);
       bead.castShadow = true;
       bead.receiveShadow = true;
       this.gimbalNodes.push(bead);
@@ -393,16 +395,16 @@ export class TestKineticRig implements LoopModule {
     this.primaryGearGroup.rotation.y = omega * 2;
     this.secondaryGearGroup.rotation.y = -omega * 3 + this.secondaryPhaseOffset;
 
-    // C-infinity smooth piston lift (2 cycles per loop)
+    // C-infinity smooth piston lift (2 cycles per loop, strictly <= 1.02y)
     const lift = 0.5 - 0.5 * Math.cos(omega * 2);
-    this.pistonGroup.position.y = this.pistonBaseY + lift * 0.22;
+    this.pistonGroup.position.y = this.pistonBaseY + lift * 0.18;
     this.pistonGroup.rotation.y = omega;
 
-    // Precessing gimbal ring & levitating core orb
-    this.gimbalGroup.rotation.x = 0.34 * Math.cos(omega) + 0.92;
-    this.gimbalGroup.rotation.z = 0.34 * Math.sin(omega);
+    // Shallow-tilt gyroscopic halo in XZ plane (lowest Y >= 1.27, clear of piston <= 1.02 at all t)
+    this.gimbalGroup.rotation.x = 0.22 * Math.cos(omega);
+    this.gimbalGroup.rotation.z = 0.22 * Math.sin(omega);
     this.gimbalGroup.rotation.y = omega;
-    const floatOffset = Math.sin(omega * 2) * 0.065;
+    const floatOffset = Math.sin(omega * 2) * 0.045;
     this.gimbalGroup.position.y = 1.56 + floatOffset;
     this.coreOrbMesh.position.y = 1.56 - floatOffset * 0.75;
     this.coreOrbMesh.rotation.y = -omega;

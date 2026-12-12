@@ -258,10 +258,10 @@ button {
 }
 
 .pill-btn {
-  height: 28px;
-  padding: 0 9px;
+  height: 26px;
+  padding: 0 7px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   font-family: var(--font-mono);
   letter-spacing: -0.01em;
@@ -280,8 +280,8 @@ button {
 }
 
 .status-badge {
-  height: 34px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
@@ -290,11 +290,11 @@ button {
   box-shadow: var(--shadow-ui);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--text-secondary);
 }
@@ -307,20 +307,21 @@ button {
 }
 
 .icon-btn {
-  height: 34px;
-  padding: 0 11px;
+  height: 32px;
+  padding: 0 9px;
   border-radius: var(--radius-pill);
   background: var(--glass-bg);
   border: 1px solid var(--glass-border);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: var(--shadow-ui);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-primary);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  white-space: nowrap;
   transition: transform var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
 }
 
@@ -369,13 +370,13 @@ button {
 .action-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 10px;
+  gap: 6px;
+  padding: 8px 9px;
 }
 
 .transport-btn {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   border-radius: 10px;
   background: var(--accent-fill);
@@ -383,13 +384,37 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   transition: transform var(--transition-fast);
 }
 
 .transport-btn:active {
   transform: scale(0.95);
+}
+
+.history-btn {
+  width: 28px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  background: var(--control-bg);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  transition: background var(--transition-fast), opacity var(--transition-fast);
+}
+
+.history-btn:hover:not(:disabled) {
+  background: var(--control-bg-hover);
+}
+
+.history-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .scrubber-wrap {
@@ -441,17 +466,17 @@ button {
 }
 
 .chip-toggle {
-  height: 32px;
-  padding: 0 9px;
+  height: 30px;
+  padding: 0 8px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--control-bg);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-primary);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
@@ -465,10 +490,10 @@ button {
 }
 
 .sheet-chevron {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--control-bg);
   display: inline-flex;
   align-items: center;
@@ -484,7 +509,7 @@ button {
 
 .sheet-body {
   border-top: 1px solid var(--glass-border);
-  max-height: 420px;
+  max-height: 430px;
   overflow-y: auto;
   transition: max-height var(--transition-sheet), opacity var(--transition-fast);
 }
@@ -498,7 +523,7 @@ button {
 
 .tab-row {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   padding: 8px 10px 4px;
 }
@@ -793,6 +818,201 @@ button {
   padding: 6px 8px;
   background: var(--glass-bg-elevated);
   border-top: 1px solid var(--glass-border);
+}
+
+/* Demo Popover */
+.demo-popover {
+  position: absolute;
+  top: calc(max(10px, env(safe-area-inset-top)) + 40px);
+  left: 10px;
+  z-index: 12;
+  width: 224px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-elevated);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: var(--shadow-ui);
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.demo-popover.is-open {
+  display: flex;
+}
+
+.demo-item {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: transparent;
+  transition: background var(--transition-fast);
+}
+
+.demo-item:hover {
+  background: var(--control-bg-hover);
+}
+
+.demo-item.is-active {
+  background: var(--accent-fill);
+  color: var(--accent-text);
+}
+
+.demo-item-title {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.demo-item-sub {
+  font-size: 9.5px;
+  opacity: 0.72;
+}
+
+/* Parts Tab */
+.parts-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 4px;
+  scrollbar-width: none;
+}
+
+.parts-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.part-tool-btn {
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: var(--control-bg);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1.5px solid transparent;
+  transition: background var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.part-tool-btn:hover {
+  background: var(--control-bg-hover);
+}
+
+.part-tool-btn.is-active {
+  background: var(--accent-fill);
+  color: var(--accent-text);
+}
+
+.parts-hint {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  padding: 2px 2px;
+}
+
+.selected-part-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-elevated);
+  border: 1px solid var(--glass-border);
+}
+
+.selected-part-bar.is-visible {
+  display: flex;
+}
+
+.selected-part-info {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.selected-part-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.mini-action-btn {
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--control-bg);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  transition: background var(--transition-fast);
+}
+
+.mini-action-btn:hover {
+  background: var(--control-bg-hover);
+}
+
+.mini-action-btn.is-danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+/* Per-Part Material Override inside Lookdev Tab */
+.part-material-section {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: var(--radius-md);
+  background: var(--control-bg);
+  border: 1px solid var(--glass-border);
+}
+
+.part-material-section.is-visible {
+  display: flex;
+}
+
+.color-override-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.color-swatches-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-chip-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 0, 0, 0.22);
+}
+
+.color-input {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
 }
 
 /* Blocking boot overlay only if fatal error */

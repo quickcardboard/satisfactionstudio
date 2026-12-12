@@ -1,18 +1,32 @@
 import './style.css';
 import { OfflineExporter } from './core/OfflineExporter.ts';
+import { SandboxEngine } from './core/SandboxEngine.ts';
 import { SceneShell } from './core/SceneShell.ts';
 import type {
+  ContraptionGraph,
+  EmitterParams,
   ExportFps,
   ExportProgress,
   ExportQualityPreset,
   ExportResolution,
   ExportResult,
+  GearParams,
   LoopDurationSec,
+  MaterialRole,
   PaletteId,
+  PartNode,
   PipelineTier,
+  PlacementToolId,
+  PortalParams,
   QualityMode,
   RendererBackendType,
 } from './core/types.ts';
+import {
+  cloneContraptionGraph,
+  createBlankContraption,
+  STARTER_DEMOS,
+} from './demos/StarterDemos.ts';
+import { PART_CATALOG } from './parts/PartRegistry.ts';
 import { TestKineticRig } from './parts/TestKineticRig.ts';
 import { STARTER_PALETTE_LIST } from './parts/TSLMaterials.ts';
 
@@ -21,7 +35,12 @@ interface StudioDebugHandle {
   readonly isSoftwareRenderer: boolean;
   readonly qualityMode: QualityMode;
   readonly pipelineTier: PipelineTier;
+  readonly activeDemoId: string;
+  readonly nodeCount: number;
+  readonly selectedNodeId: string | null;
+  readonly activeTool: PlacementToolId;
   getLastExportResult(): ExportResult | null;
+  getGraph(): ContraptionGraph | null;
 }
 
 declare global {
@@ -34,6 +53,46 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getPartDisplayName(node: PartNode): string {
+  if (node.type === 'gear') {
+    return `Gear ${(node.params as GearParams).teeth}T`;
+  }
+  if (node.type === 'track') {
+    const v = (node.params as { variant: string }).variant;
+    return `Track ${v[0].toUpperCase()}${v.slice(1)}`;
+  }
+  if (node.type === 'emitter') {
+    return 'Marble Emitter';
+  }
+  const role = (node.params as PortalParams).role;
+  return role === 'entry' ? 'Portal Entry' : 'Portal Exit';
+}
+
+function getEffectivePartMaterialValues(
+  node: PartNode,
+  palette: ReturnType<SceneShell['getPalette']>,
+): {
+  color: string;
+  roughness: number;
+  metalness: number;
+  clearcoat: number;
+} {
+  const defaultRole: Exclude<MaterialRole, 'stage'> =
+    node.type === 'emitter' ? 'secondary' : 'primary';
+  const role = (
+    node.material.role && node.material.role !== 'stage'
+      ? node.material.role
+      : defaultRole
+  ) as Exclude<MaterialRole, 'stage'>;
+  const base = palette.materials[role];
+  return {
+    color: node.material.color ?? base.color,
+    roughness: node.material.roughness ?? base.roughness,
+    metalness: node.material.metalness ?? base.metalness,
+    clearcoat: node.material.clearcoat ?? base.clearcoat,
+  };
 }
 
 function renderShellMarkup(root: HTMLElement): void {
@@ -53,6 +112,19 @@ function renderShellMarkup(root: HTMLElement): void {
         </div>
         <div class="palette-title">${p.name}</div>
         <div class="palette-sub">${p.finishVibe}</div>
+      </button>
+    `,
+  ).join('');
+
+  const partsStripHtml = PART_CATALOG.map(
+    (entry) => `
+      <button
+        type="button"
+        class="part-tool-btn${entry.toolId === 'select' ? ' is-active' : ''}"
+        id="tool-${entry.toolId}"
+        data-tool-id="${entry.toolId}"
+      >
+        ${entry.shortLabel}
       </button>
     `,
   ).join('');
@@ -82,25 +154,47 @@ function renderShellMarkup(root: HTMLElement): void {
       <header class="top-bar">
         <div class="top-group">
           <div class="glass-pill" role="group" aria-label="Loop Duration">
-            <button type="button" class="pill-btn is-active" id="dur-3" data-duration="3">3s</button>
-            <button type="button" class="pill-btn" id="dur-6" data-duration="6">6s</button>
+            <button type="button" class="pill-btn" id="dur-3" data-duration="3">3s</button>
+            <button type="button" class="pill-btn is-active" id="dur-6" data-duration="6">6s</button>
             <button type="button" class="pill-btn" id="dur-10" data-duration="10">10s</button>
           </div>
+          <button type="button" class="icon-btn" id="btn-demo-menu" aria-expanded="false">
+            Demos
+          </button>
+        </div>
+
+        <div class="top-group">
           <div class="status-badge" id="backend-badge" title="Active Renderer Backend">
             <span class="status-dot"></span>
             <span id="backend-label">INIT</span>
           </div>
-        </div>
-
-        <div class="top-group">
           <button type="button" class="icon-btn" id="btn-safe-zone" aria-pressed="false">
-            Safe Zone
+            Safe
           </button>
           <button type="button" class="icon-btn btn-primary-top" id="btn-top-export">
-            Export MP4
+            Export
           </button>
         </div>
       </header>
+
+      <div class="demo-popover" id="demo-popover" role="menu" aria-label="Starter Demos">
+        <button type="button" class="demo-item is-active" id="demo-portal-relay" data-demo-id="demo-portal-relay">
+          <span class="demo-item-title">Portal Relay &amp; Gearworks</span>
+          <span class="demo-item-sub">Pastel Studio · 19 parts · Closed portal loop</span>
+        </button>
+        <button type="button" class="demo-item" id="demo-terracotta-s-track" data-demo-id="demo-terracotta-s-track">
+          <span class="demo-item-title">Terracotta S-Track &amp; Gears</span>
+          <span class="demo-item-sub">Terracotta &amp; Copper · 17 parts · Arch ramp</span>
+        </button>
+        <button type="button" class="demo-item" id="demo-empty-stage" data-demo-id="blank-sandbox">
+          <span class="demo-item-title">Empty 5&times;5 Stage</span>
+          <span class="demo-item-sub">Blank tactile deck for custom builds</span>
+        </button>
+        <button type="button" class="demo-item" id="demo-chronometer-rig" data-demo-id="chronometer-rig">
+          <span class="demo-item-title">Chronometer Rig</span>
+          <span class="demo-item-sub">Classic gyroscopic sculpture showcase</span>
+        </button>
+      </div>
 
       <section class="bottom-sheet" id="bottom-sheet" aria-label="Studio Controls">
         <div class="action-bar">
@@ -110,7 +204,7 @@ function renderShellMarkup(root: HTMLElement): void {
 
           <div class="scrubber-wrap">
             <div class="scrubber-meta">
-              <span id="loop-status-text">3s Seamless Loop</span>
+              <span id="loop-status-text">6s Seamless Loop</span>
               <span id="phase-readout">t 0.00</span>
             </div>
             <input
@@ -124,8 +218,15 @@ function renderShellMarkup(root: HTMLElement): void {
             />
           </div>
 
+          <button type="button" class="history-btn" id="btn-undo" aria-label="Undo" disabled title="Undo">
+            &#8630;
+          </button>
+          <button type="button" class="history-btn" id="btn-redo" aria-label="Redo" disabled title="Redo">
+            &#8631;
+          </button>
+
           <button type="button" class="chip-toggle" id="btn-quality-mode" aria-pressed="false">
-            Cinema FX
+            FX
           </button>
 
           <button type="button" class="sheet-chevron" id="btn-sheet-toggle" aria-label="Toggle Drawer">
@@ -135,7 +236,10 @@ function renderShellMarkup(root: HTMLElement): void {
 
         <div class="sheet-body" id="sheet-body">
           <div class="tab-row" role="tablist">
-            <button type="button" class="tab-btn is-active" id="tab-btn-lookdev" role="tab" aria-selected="true">
+            <button type="button" class="tab-btn is-active" id="tab-btn-parts" role="tab" aria-selected="true">
+              Parts
+            </button>
+            <button type="button" class="tab-btn" id="tab-btn-lookdev" role="tab" aria-selected="false">
               Lookdev
             </button>
             <button type="button" class="tab-btn" id="tab-btn-export" role="tab" aria-selected="false">
@@ -143,7 +247,32 @@ function renderShellMarkup(root: HTMLElement): void {
             </button>
           </div>
 
-          <div class="tab-panel is-active" id="panel-lookdev" role="tabpanel">
+          <div class="tab-panel is-active" id="panel-parts" role="tabpanel">
+            <div class="parts-strip" role="group" aria-label="Kinetic Parts">
+              ${partsStripHtml}
+            </div>
+
+            <div class="parts-hint" id="parts-hint">
+              Tap a part on the 5&times;5 deck to select, or pick a part above and tap any open cell to place.
+            </div>
+
+            <div class="selected-part-bar" id="selected-part-bar">
+              <span class="selected-part-info" id="selected-part-label">No part selected</span>
+              <div class="selected-part-actions">
+                <button type="button" class="mini-action-btn" id="btn-part-param" style="display:none">
+                  12T
+                </button>
+                <button type="button" class="mini-action-btn" id="btn-part-rotate">
+                  Rotate 90&deg;
+                </button>
+                <button type="button" class="mini-action-btn is-danger" id="btn-part-delete">
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="panel-lookdev" role="tabpanel">
             <div class="palette-grid">
               ${paletteCardsHtml}
             </div>
@@ -179,13 +308,58 @@ function renderShellMarkup(root: HTMLElement): void {
                 />
               </label>
             </div>
+
+            <div class="part-material-section" id="part-material-section">
+              <div class="color-override-row">
+                <span class="control-header" id="part-material-title">Selected Part Material</span>
+                <button type="button" class="mini-action-btn" id="btn-part-mat-reset">
+                  Reset
+                </button>
+              </div>
+
+              <div class="color-override-row">
+                <div class="color-swatches-inline">
+                  <button type="button" class="color-chip-btn" id="chip-role-primary" data-role-chip="primary" title="Primary Role"></button>
+                  <button type="button" class="color-chip-btn" id="chip-role-secondary" data-role-chip="secondary" title="Secondary Role"></button>
+                  <button type="button" class="color-chip-btn" id="chip-role-accent" data-role-chip="accent" title="Accent Role"></button>
+                  <button type="button" class="color-chip-btn" id="chip-role-glass" data-role-chip="glass" title="Glass / Stone Role"></button>
+                </div>
+                <input type="color" class="color-input" id="input-part-color" value="#FF9E8A" aria-label="Custom Part Color" />
+              </div>
+
+              <div class="slider-grid">
+                <label class="control-field" for="slider-part-roughness">
+                  <span class="control-header">
+                    <span>Roughness</span>
+                    <span class="control-val" id="val-part-roughness">0.44</span>
+                  </span>
+                  <input type="range" class="range-input" id="slider-part-roughness" min="4" max="95" value="44" />
+                </label>
+
+                <label class="control-field" for="slider-part-metalness">
+                  <span class="control-header">
+                    <span>Metalness</span>
+                    <span class="control-val" id="val-part-metalness">0.02</span>
+                  </span>
+                  <input type="range" class="range-input" id="slider-part-metalness" min="0" max="100" value="2" />
+                </label>
+              </div>
+
+              <label class="control-field" for="slider-part-clearcoat">
+                <span class="control-header">
+                  <span>Clearcoat</span>
+                  <span class="control-val" id="val-part-clearcoat">0.14</span>
+                </span>
+                <input type="range" class="range-input" id="slider-part-clearcoat" min="0" max="100" value="14" />
+              </label>
+            </div>
           </div>
 
           <div class="tab-panel" id="panel-export" role="tabpanel">
             <div class="export-row">
               <div class="control-header">
                 <span>Resolution (9:16)</span>
-                <span class="control-val" id="export-summary">3s &middot; 180 frames</span>
+                <span class="control-val" id="export-summary">6s &middot; 360 frames</span>
               </div>
               <div class="segment-group" role="group" aria-label="Export Resolution">
                 <button type="button" class="segment-btn" id="select-res-720p" data-res="720p">
@@ -245,7 +419,7 @@ function renderShellMarkup(root: HTMLElement): void {
                 <div class="progress-fill" id="export-progress-bar"></div>
               </div>
               <div class="progress-meta">
-                <span id="export-frame-counter">0 / 180</span>
+                <span id="export-frame-counter">0 / 360</span>
                 <span id="export-codec-label">avc1</span>
               </div>
             </div>
@@ -301,9 +475,11 @@ async function bootstrap(): Promise<void> {
   const stageEl = document.getElementById('canvas-stage')!;
   const fatalBanner = document.getElementById('fatal-banner')!;
 
+  const initialDemo = STARTER_DEMOS[0];
+
   let shell: SceneShell;
   try {
-    shell = await SceneShell.create(stageEl, 'pastel-studio');
+    shell = await SceneShell.create(stageEl, initialDemo.paletteId);
   } catch (err) {
     fatalBanner.textContent = `3D Renderer initialization failed: ${
       err instanceof Error ? err.message : String(err)
@@ -312,9 +488,10 @@ async function bootstrap(): Promise<void> {
     throw err;
   }
 
-  const rig = new TestKineticRig(shell.getMaterialSet());
-  shell.setLoopModule(rig);
+  shell.setLoopDuration(initialDemo.durationSec);
 
+  let activeDemoId = initialDemo.id;
+  let activeSandbox: SandboxEngine | null = null;
   const exporter = new OfflineExporter();
 
   // State
@@ -335,9 +512,13 @@ async function bootstrap(): Promise<void> {
   const safeZoneOverlay = document.getElementById('safe-zone-overlay')!;
   const btnSafeZone = document.getElementById('btn-safe-zone')!;
   const btnTopExport = document.getElementById('btn-top-export')!;
+  const btnDemoMenu = document.getElementById('btn-demo-menu')!;
+  const demoPopover = document.getElementById('demo-popover')!;
   const bottomSheet = document.getElementById('bottom-sheet')!;
   const btnSheetToggle = document.getElementById('btn-sheet-toggle')!;
   const btnPlayPause = document.getElementById('btn-play-pause')!;
+  const btnUndo = document.getElementById('btn-undo') as HTMLButtonElement;
+  const btnRedo = document.getElementById('btn-redo') as HTMLButtonElement;
   const timelineScrubber = document.getElementById(
     'timeline-scrubber',
   ) as HTMLInputElement;
@@ -345,10 +526,38 @@ async function bootstrap(): Promise<void> {
   const loopStatusText = document.getElementById('loop-status-text')!;
   const btnQualityMode = document.getElementById('btn-quality-mode')!;
 
+  const tabBtnParts = document.getElementById('tab-btn-parts')!;
   const tabBtnLookdev = document.getElementById('tab-btn-lookdev')!;
   const tabBtnExport = document.getElementById('tab-btn-export')!;
+  const panelParts = document.getElementById('panel-parts')!;
   const panelLookdev = document.getElementById('panel-lookdev')!;
   const panelExport = document.getElementById('panel-export')!;
+
+  const partsHint = document.getElementById('parts-hint')!;
+  const selectedPartBar = document.getElementById('selected-part-bar')!;
+  const selectedPartLabel = document.getElementById('selected-part-label')!;
+  const btnPartParam = document.getElementById('btn-part-param')!;
+  const btnPartRotate = document.getElementById('btn-part-rotate')!;
+  const btnPartDelete = document.getElementById('btn-part-delete')!;
+
+  const partMaterialSection = document.getElementById('part-material-section')!;
+  const partMaterialTitle = document.getElementById('part-material-title')!;
+  const btnPartMatReset = document.getElementById('btn-part-mat-reset')!;
+  const inputPartColor = document.getElementById(
+    'input-part-color',
+  ) as HTMLInputElement;
+  const sliderPartRoughness = document.getElementById(
+    'slider-part-roughness',
+  ) as HTMLInputElement;
+  const valPartRoughness = document.getElementById('val-part-roughness')!;
+  const sliderPartMetalness = document.getElementById(
+    'slider-part-metalness',
+  ) as HTMLInputElement;
+  const valPartMetalness = document.getElementById('val-part-metalness')!;
+  const sliderPartClearcoat = document.getElementById(
+    'slider-part-clearcoat',
+  ) as HTMLInputElement;
+  const valPartClearcoat = document.getElementById('val-part-clearcoat')!;
 
   const sliderLightAngle = document.getElementById(
     'slider-light-angle',
@@ -388,8 +597,17 @@ async function bootstrap(): Promise<void> {
   const durationButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-duration]'),
   );
+  const demoButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-demo-id]'),
+  );
+  const partToolButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-tool-id]'),
+  );
   const paletteCards = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-palette-id]'),
+  );
+  const roleChipButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-role-chip]'),
   );
   const resButtons = Array.from(
     document.querySelectorAll<HTMLButtonElement>('[data-res]'),
@@ -423,6 +641,20 @@ async function bootstrap(): Promise<void> {
       String(shell.isSoftwareRenderer),
     );
 
+    for (const c of paletteCards) {
+      c.classList.toggle('is-active', c.dataset.paletteId === palette.id);
+    }
+    for (const b of durationButtons) {
+      b.classList.toggle(
+        'is-active',
+        Number(b.dataset.duration) === shell.getLoopDurationSec(),
+      );
+    }
+    for (const chip of roleChipButtons) {
+      const role = chip.dataset.roleChip as Exclude<MaterialRole, 'stage'>;
+      chip.style.background = palette.materials[role].color;
+    }
+
     const isCinema = shell.getQualityMode() === 'export';
     btnQualityMode.classList.toggle('is-active', isCinema);
     btnQualityMode.setAttribute('aria-pressed', String(isCinema));
@@ -433,6 +665,84 @@ async function bootstrap(): Promise<void> {
       'aria-label',
       playing ? 'Pause Loop' : 'Play Loop',
     );
+  };
+
+  const syncSandboxUI = (): void => {
+    const sandbox = activeSandbox;
+    const nodeCount = sandbox ? sandbox.getGraph().nodes.length : 0;
+    const selectedNode = sandbox ? sandbox.getSelectedNode() : null;
+    const activeTool = sandbox ? sandbox.getActiveTool() : 'select';
+
+    studioViewport.setAttribute('data-active-demo', activeDemoId);
+    studioViewport.setAttribute('data-node-count', String(nodeCount));
+    studioViewport.setAttribute(
+      'data-selected-node',
+      selectedNode ? selectedNode.id : '',
+    );
+    studioViewport.setAttribute('data-active-tool', activeTool);
+
+    for (const b of demoButtons) {
+      b.classList.toggle('is-active', b.dataset.demoId === activeDemoId);
+    }
+
+    for (const btn of partToolButtons) {
+      btn.classList.toggle('is-active', btn.dataset.toolId === activeTool);
+    }
+
+    btnUndo.disabled = !(sandbox && sandbox.canUndo());
+    btnRedo.disabled = !(sandbox && sandbox.canRedo());
+
+    if (!sandbox) {
+      partsHint.textContent =
+        'Chronometer showcase active. Choose a Sandbox Demo from Demos to edit parts.';
+      selectedPartBar.classList.remove('is-visible');
+      partMaterialSection.classList.remove('is-visible');
+      return;
+    }
+
+    if (selectedNode) {
+      partsHint.style.display = 'none';
+      selectedPartBar.classList.add('is-visible');
+      const [gx, , gz] = selectedNode.gridPosition;
+      selectedPartLabel.textContent = `${getPartDisplayName(selectedNode)} · (${gx}, ${gz}) · ${selectedNode.rotationSteps * 90}°`;
+
+      if (selectedNode.type === 'gear') {
+        btnPartParam.style.display = 'inline-flex';
+        btnPartParam.textContent = `${(selectedNode.params as GearParams).teeth}T`;
+      } else if (selectedNode.type === 'emitter') {
+        btnPartParam.style.display = 'inline-flex';
+        btnPartParam.textContent = `${(selectedNode.params as EmitterParams).marbleCount} Balls`;
+      } else if (selectedNode.type === 'portal') {
+        btnPartParam.style.display = 'inline-flex';
+        const ch = (selectedNode.params as PortalParams).channelId;
+        btnPartParam.textContent = `Ch ${ch === 'alpha' ? 'A' : 'B'}`;
+      } else {
+        btnPartParam.style.display = 'none';
+      }
+
+      // Sync Lookdev material override section
+      partMaterialSection.classList.add('is-visible');
+      partMaterialTitle.textContent = `${getPartDisplayName(selectedNode)} Material`;
+      const eff = getEffectivePartMaterialValues(
+        selectedNode,
+        shell.getPalette(),
+      );
+      inputPartColor.value = eff.color;
+      sliderPartRoughness.value = String(Math.round(eff.roughness * 100));
+      valPartRoughness.textContent = eff.roughness.toFixed(2);
+      sliderPartMetalness.value = String(Math.round(eff.metalness * 100));
+      valPartMetalness.textContent = eff.metalness.toFixed(2);
+      sliderPartClearcoat.value = String(Math.round(eff.clearcoat * 100));
+      valPartClearcoat.textContent = eff.clearcoat.toFixed(2);
+    } else {
+      partsHint.style.display = 'block';
+      partsHint.textContent =
+        activeTool === 'select'
+          ? 'Tap any placed part on the 5×5 deck to select, rotate, or customize.'
+          : 'Tap any open cell on the 5×5 deck to place this part.';
+      selectedPartBar.classList.remove('is-visible');
+      partMaterialSection.classList.remove('is-visible');
+    }
   };
 
   const syncExportQualityUI = (): void => {
@@ -459,16 +769,74 @@ async function bootstrap(): Promise<void> {
     loopStatusText.textContent = `${durationSec}s Seamless Loop`;
   };
 
-  const setActiveTab = (tab: 'lookdev' | 'export'): void => {
+  const setActiveTab = (tab: 'parts' | 'lookdev' | 'export'): void => {
     bottomSheet.classList.remove('is-collapsed');
+    const isParts = tab === 'parts';
     const isLookdev = tab === 'lookdev';
+    const isExport = tab === 'export';
+
+    tabBtnParts.classList.toggle('is-active', isParts);
+    tabBtnParts.setAttribute('aria-selected', String(isParts));
     tabBtnLookdev.classList.toggle('is-active', isLookdev);
     tabBtnLookdev.setAttribute('aria-selected', String(isLookdev));
-    tabBtnExport.classList.toggle('is-active', !isLookdev);
-    tabBtnExport.setAttribute('aria-selected', String(!isLookdev));
+    tabBtnExport.classList.toggle('is-active', isExport);
+    tabBtnExport.setAttribute('aria-selected', String(isExport));
+
+    panelParts.classList.toggle('is-active', isParts);
     panelLookdev.classList.toggle('is-active', isLookdev);
-    panelExport.classList.toggle('is-active', !isLookdev);
+    panelExport.classList.toggle('is-active', isExport);
   };
+
+  const activateSandboxGraph = (graph: ContraptionGraph): void => {
+    activeDemoId = graph.id;
+    shell.setPalette(graph.paletteId);
+    shell.setLoopDuration(graph.durationSec);
+
+    if (!activeSandbox) {
+      const sandbox = new SandboxEngine(
+        graph,
+        shell.getPalette(),
+        shell.getMaterialSet(),
+        { allowTransmission: !shell.isSoftwareRenderer },
+      );
+      activeSandbox = sandbox;
+      sandbox.onChange(() => {
+        syncSandboxUI();
+        shell.requestRender();
+      });
+      shell.setLoopModule(sandbox);
+      sandbox.attachPointerEvents(shell.canvas, shell.camera);
+      shell.frameSubject('sandbox');
+    } else {
+      activeSandbox.loadGraph(graph, { resetHistory: true });
+    }
+    syncThemeAndBadge();
+    syncSandboxUI();
+  };
+
+  const activateChronometerRig = (): void => {
+    activeDemoId = 'chronometer-rig';
+    activeSandbox = null;
+    const rig = new TestKineticRig(shell.getMaterialSet());
+    shell.setLoopModule(rig);
+    shell.frameSubject('rig');
+    syncThemeAndBadge();
+    syncSandboxUI();
+  };
+
+  // Boot into Demo 1 (Portal Relay & Gearworks)
+  activateSandboxGraph(cloneContraptionGraph(initialDemo));
+
+  const onCanvasHoverMove = (): void => {
+    if (
+      !shell.getIsPlaying() &&
+      activeSandbox &&
+      activeSandbox.getActiveTool() !== 'select'
+    ) {
+      shell.requestRender();
+    }
+  };
+  shell.canvas.addEventListener('pointermove', onCanvasHoverMove);
 
   // Expose lightweight read-only debug handle
   window.__STUDIO__ = {
@@ -484,8 +852,23 @@ async function bootstrap(): Promise<void> {
     get pipelineTier() {
       return shell.getPipelineTier();
     },
+    get activeDemoId() {
+      return activeDemoId;
+    },
+    get nodeCount() {
+      return activeSandbox ? activeSandbox.getGraph().nodes.length : 0;
+    },
+    get selectedNodeId() {
+      return activeSandbox ? activeSandbox.getSelectedNodeId() : null;
+    },
+    get activeTool() {
+      return activeSandbox ? activeSandbox.getActiveTool() : 'select';
+    },
     getLastExportResult() {
       return lastExportResult;
+    },
+    getGraph() {
+      return activeSandbox ? activeSandbox.getGraph() : null;
     },
   };
 
@@ -499,21 +882,68 @@ async function bootstrap(): Promise<void> {
   shell.onStateChange(() => {
     syncThemeAndBadge();
     syncExportSummary();
+    syncSandboxUI();
   });
 
   syncThemeAndBadge();
   syncExportQualityUI();
   syncExportSummary();
+  syncSandboxUI();
 
   // Top bar duration controls
   for (const btn of durationButtons) {
     btn.addEventListener('click', () => {
       const sec = Number(btn.dataset.duration) as LoopDurationSec;
       shell.setLoopDuration(sec);
-      for (const b of durationButtons) {
-        b.classList.toggle('is-active', b === btn);
+      if (activeSandbox) {
+        activeSandbox.getGraph().durationSec = sec;
       }
+      syncThemeAndBadge();
       syncExportSummary();
+    });
+  }
+
+  // Demos popover menu
+  const closeDemoPopover = (): void => {
+    demoPopover.classList.remove('is-open');
+    btnDemoMenu.setAttribute('aria-expanded', 'false');
+    btnDemoMenu.classList.remove('is-active');
+  };
+
+  btnDemoMenu.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const isOpen = demoPopover.classList.toggle('is-open');
+    btnDemoMenu.setAttribute('aria-expanded', String(isOpen));
+    btnDemoMenu.classList.toggle('is-active', isOpen);
+  });
+
+  document.addEventListener('click', (ev) => {
+    if (
+      demoPopover.classList.contains('is-open') &&
+      !demoPopover.contains(ev.target as Node) &&
+      ev.target !== btnDemoMenu
+    ) {
+      closeDemoPopover();
+    }
+  });
+
+  for (const btn of demoButtons) {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.demoId;
+      closeDemoPopover();
+      if (id === 'chronometer-rig') {
+        activateChronometerRig();
+        return;
+      }
+      if (id === 'blank-sandbox') {
+        activateSandboxGraph(createBlankContraption(shell.getPalette().id));
+        setActiveTab('parts');
+        return;
+      }
+      const demo = STARTER_DEMOS.find((d) => d.id === id);
+      if (demo) {
+        activateSandboxGraph(cloneContraptionGraph(demo));
+      }
     });
   }
 
@@ -537,6 +967,14 @@ async function bootstrap(): Promise<void> {
     shell.togglePlay();
   });
 
+  btnUndo.addEventListener('click', () => {
+    activeSandbox?.undo();
+  });
+
+  btnRedo.addEventListener('click', () => {
+    activeSandbox?.redo();
+  });
+
   timelineScrubber.addEventListener('input', () => {
     shell.pause();
     const t = Number(timelineScrubber.value) / 1000;
@@ -548,17 +986,56 @@ async function bootstrap(): Promise<void> {
     shell.setQualityMode(next);
   });
 
+  tabBtnParts.addEventListener('click', () => setActiveTab('parts'));
   tabBtnLookdev.addEventListener('click', () => setActiveTab('lookdev'));
   tabBtnExport.addEventListener('click', () => setActiveTab('export'));
 
-  // Lookdev palette cards & sliders
+  // Parts tab controls
+  for (const btn of partToolButtons) {
+    btn.addEventListener('click', () => {
+      if (!activeSandbox) {
+        activateSandboxGraph(createBlankContraption(shell.getPalette().id));
+      }
+      const toolId = btn.dataset.toolId as PlacementToolId;
+      activeSandbox?.setActiveTool(toolId);
+    });
+  }
+
+  btnPartRotate.addEventListener('click', () => {
+    const id = activeSandbox?.getSelectedNodeId();
+    if (id) activeSandbox?.rotatePart(id);
+  });
+
+  btnPartDelete.addEventListener('click', () => {
+    const id = activeSandbox?.getSelectedNodeId();
+    if (id) activeSandbox?.removePart(id);
+  });
+
+  btnPartParam.addEventListener('click', () => {
+    const node = activeSandbox?.getSelectedNode();
+    if (!node || !activeSandbox) return;
+    if (node.type === 'gear') {
+      const teeth = (node.params as GearParams).teeth;
+      const nextTeeth: 8 | 12 | 16 =
+        teeth === 8 ? 12 : teeth === 12 ? 16 : 8;
+      activeSandbox.updatePartParams(node.id, { teeth: nextTeeth });
+    } else if (node.type === 'emitter') {
+      const count = (node.params as EmitterParams).marbleCount;
+      const nextCount = count === 2 ? 4 : count === 4 ? 6 : 2;
+      activeSandbox.updatePartParams(node.id, { marbleCount: nextCount });
+    } else if (node.type === 'portal') {
+      const ch = (node.params as PortalParams).channelId;
+      activeSandbox.updatePartParams(node.id, {
+        channelId: ch === 'alpha' ? 'beta' : 'alpha',
+      });
+    }
+  });
+
+  // Lookdev palette cards & lighting sliders
   for (const card of paletteCards) {
     card.addEventListener('click', () => {
       const id = card.dataset.paletteId as PaletteId;
       shell.setPalette(id);
-      for (const c of paletteCards) {
-        c.classList.toggle('is-active', c === card);
-      }
     });
   }
 
@@ -572,6 +1049,59 @@ async function bootstrap(): Promise<void> {
     const mult = Number(sliderExposure.value) / 100;
     valExposure.textContent = mult.toFixed(2);
     shell.setExposureMultiplier(mult);
+  });
+
+  // Per-part Material Override controls
+  for (const chip of roleChipButtons) {
+    chip.addEventListener('click', () => {
+      const node = activeSandbox?.getSelectedNode();
+      if (!node || !activeSandbox) return;
+      const role = chip.dataset.roleChip as Exclude<MaterialRole, 'stage'>;
+      activeSandbox.updatePartMaterial(
+        node.id,
+        { role, color: undefined },
+        true,
+      );
+    });
+  }
+
+  inputPartColor.addEventListener('input', () => {
+    const node = activeSandbox?.getSelectedNode();
+    if (!node || !activeSandbox) return;
+    activeSandbox.updatePartMaterial(
+      node.id,
+      { color: inputPartColor.value },
+      false,
+    );
+  });
+
+  sliderPartRoughness.addEventListener('input', () => {
+    const node = activeSandbox?.getSelectedNode();
+    if (!node || !activeSandbox) return;
+    const val = Number(sliderPartRoughness.value) / 100;
+    valPartRoughness.textContent = val.toFixed(2);
+    activeSandbox.updatePartMaterial(node.id, { roughness: val }, false);
+  });
+
+  sliderPartMetalness.addEventListener('input', () => {
+    const node = activeSandbox?.getSelectedNode();
+    if (!node || !activeSandbox) return;
+    const val = Number(sliderPartMetalness.value) / 100;
+    valPartMetalness.textContent = val.toFixed(2);
+    activeSandbox.updatePartMaterial(node.id, { metalness: val }, false);
+  });
+
+  sliderPartClearcoat.addEventListener('input', () => {
+    const node = activeSandbox?.getSelectedNode();
+    if (!node || !activeSandbox) return;
+    const val = Number(sliderPartClearcoat.value) / 100;
+    valPartClearcoat.textContent = val.toFixed(2);
+    activeSandbox.updatePartMaterial(node.id, { clearcoat: val }, false);
+  });
+
+  btnPartMatReset.addEventListener('click', () => {
+    const id = activeSandbox?.getSelectedNodeId();
+    if (id) activeSandbox?.resetPartMaterial(id);
   });
 
   // Export configuration toggles
@@ -614,7 +1144,10 @@ async function bootstrap(): Promise<void> {
   const updateVideoTelemetry = (): void => {
     if (exportPreviewVideo.error) {
       exportVideoTelemetry.textContent = `Video error code ${exportPreviewVideo.error.code}`;
-      exportPreviewVideo.setAttribute('data-video-error', String(exportPreviewVideo.error.code));
+      exportPreviewVideo.setAttribute(
+        'data-video-error',
+        String(exportPreviewVideo.error.code),
+      );
       return;
     }
     const w = exportPreviewVideo.videoWidth;
@@ -643,7 +1176,8 @@ async function bootstrap(): Promise<void> {
       p.phase === 'rendering' && p.lastRenderMs !== undefined
         ? `${p.codec} · ${p.lastRenderMs}/${p.lastCaptureMs ?? 0}/${p.lastEncodeMs ?? 0}ms`
         : p.codec;
-    const modeLabel = selectedExportQuality === 'cinema' ? 'Cinema FX' : 'Studio Fast';
+    const modeLabel =
+      selectedExportQuality === 'cinema' ? 'Cinema FX' : 'Studio Fast';
 
     if (p.phase === 'preparing') {
       exportStatus.textContent = 'Probing H.264 encoder...';
@@ -741,6 +1275,7 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('beforeunload', () => {
+    shell.canvas.removeEventListener('pointermove', onCanvasHoverMove);
     if (lastObjectUrl) {
       URL.revokeObjectURL(lastObjectUrl);
       lastObjectUrl = null;
